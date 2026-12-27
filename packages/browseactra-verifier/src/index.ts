@@ -30,7 +30,7 @@ export interface ActionReceipt {
 }
 
 const SECRET_PATTERN =
-  /(?:bearer\s+[a-z0-9._~+/-]+|(?:api[_-]?key|token|password|secret)\s*[:=]\s*[^\s,;]+)/gi;
+  /(?:bearer\s+[a-z0-9._~+/-]+|(?:api[_-]?key|token|password|secret)\s*[:=]\s*[^\s,;]+|\b(?:sk-[A-Za-z0-9_-]{16,}|bb_live_[A-Za-z0-9_-]{8,}|github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b)/gi;
 const SECRET_FIELD = /pass(?:word)?|secret|token|api[_-]?key|authorization|cookie/i;
 const MAX_TEXT = 512;
 

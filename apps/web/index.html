@@ -3,9 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0c1524" />
-    <meta name="description" content="BrowseActra local browser automation dashboard" />
-    <title>BrowseActra · Browser jobs</title>
+    <meta name="theme-color" content="#0b1320" />
+    <meta name="description" content="BrowseActra AI browser automation console" />
+    <title>BrowseActra · AI Browser Console</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
   </head>
@@ -36,26 +37,37 @@
         </svg>
         <div>
           <strong>BrowseActra</strong>
-          <span>Local browser job console</span>
+          <span>Verified AI browser agent console</span>
         </div>
       </div>
-      <div class="connection">
-        <span id="connection-dot" class="connection-dot" aria-hidden="true"></span>
-        <span id="connection-label">Checking API…</span>
+      <div class="header-meta">
+        <span id="mode-pill" class="pill subtle" hidden>Offline</span>
+        <span id="stream-pill" class="pill live" hidden>
+          <span class="pulse-dot" aria-hidden="true"></span>Live stream
+        </span>
+        <div class="connection">
+          <span id="connection-dot" class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-label">Checking API…</span>
+        </div>
       </div>
     </header>
 
     <main id="main" class="workspace">
       <section class="intro" aria-labelledby="page-title">
         <div>
-          <p class="eyebrow">Developer console</p>
-          <h1 id="page-title">Run a browser task</h1>
+          <p class="eyebrow">Command center</p>
+          <h1 id="page-title">Verified browser jobs</h1>
           <p>
-            Submit a goal, follow real execution events, and inspect verification receipts from the
-            local BrowseActra API.
+            Run real Playwright tasks with policy-gated actions, live SSE traces, step screenshots,
+            and cryptographic verification receipts.
           </p>
+          <div
+            id="capabilities-bar"
+            class="capabilities-bar"
+            aria-label="Runtime capabilities"
+          ></div>
         </div>
-        <details class="access-panel">
+        <details id="access-panel" class="access-panel">
           <summary>API access</summary>
           <label for="api-key">Bearer key <span class="optional">if configured</span></label>
           <input
@@ -63,16 +75,54 @@
             type="password"
             autocomplete="off"
             spellcheck="false"
-            placeholder="Enter local API key"
+            placeholder="Paste API key"
           />
-          <p>The key stays in this tab’s memory. It is not saved by the page.</p>
+          <button id="apply-key" class="button ghost small full-width" type="button">
+            Connect with key
+          </button>
+          <p>Stored in this tab’s memory only. Never saved to disk or localStorage.</p>
         </details>
+      </section>
+
+      <section class="kpi-strip" aria-label="Platform telemetry">
+        <article class="kpi-card">
+          <span class="kpi-label">Total jobs</span>
+          <strong id="kpi-total">—</strong>
+          <span id="kpi-active" class="kpi-sub">0 active</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Success rate</span>
+          <strong id="kpi-success">—</strong>
+          <span id="kpi-outcomes" class="kpi-sub">Completed vs finished</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Verified receipts</span>
+          <strong id="kpi-verified">—</strong>
+          <span id="kpi-receipts-sub" class="kpi-sub">0 receipts recorded</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Avg latency</span>
+          <strong id="kpi-latency">—</strong>
+          <span id="kpi-shots" class="kpi-sub">0 screenshots captured</span>
+        </article>
       </section>
 
       <section class="composer panel" aria-labelledby="new-job-title">
         <div class="panel-heading">
-          <h2 id="new-job-title">New job</h2>
-          <span class="panel-note">Runs in a real browser</span>
+          <h2 id="new-job-title">Launch job</h2>
+          <span class="panel-note">Runs in isolated Chromium</span>
+        </div>
+        <div class="preset-row" aria-label="Quick presets">
+          <span class="preset-label">Presets:</span>
+          <button type="button" class="chip" data-preset="Read the page title">Read title</button>
+          <button type="button" class="chip" data-preset="Read the page text">Read text</button>
+          <button type="button" class="chip" data-preset="List the page links">List links</button>
+          <button type="button" class="chip" data-preset="Inspect page controls">
+            Inspect controls
+          </button>
+          <button id="fixture-preset" type="button" class="chip accent" hidden>
+            Use local fixture
+          </button>
         </div>
         <form id="job-form">
           <div class="field-row">
@@ -95,15 +145,48 @@
                 name="instruction"
                 type="text"
                 required
-                maxlength="2000"
+                maxlength="4000"
                 placeholder="Read the page title"
               />
             </div>
           </div>
+
+          <details class="advanced-options">
+            <summary>
+              Advanced options <span class="optional">idempotency key, output schema</span>
+            </summary>
+            <div class="advanced-grid">
+              <div class="field">
+                <label for="idempotency-key"
+                  >Idempotency-Key <span class="optional">optional</span></label
+                >
+                <input
+                  id="idempotency-key"
+                  type="text"
+                  maxlength="128"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="e.g. demo-title-001"
+                />
+              </div>
+              <div class="field">
+                <label for="output-schema"
+                  >Output Schema JSON <span class="optional">optional</span></label
+                >
+                <textarea
+                  id="output-schema"
+                  rows="3"
+                  spellcheck="false"
+                  placeholder='{"type":"object","properties":{"title":{"type":"string"}},"required":["title"],"additionalProperties":false}'
+                ></textarea>
+              </div>
+            </div>
+          </details>
+
           <div class="form-footer">
-            <p>
-              Use sites you are authorized to automate. Action policy and allowed domains are
-              enforced by the server.
+            <p id="policy-note">
+              Only allowlisted hosts are permitted. Mutations stay disabled unless explicitly
+              approved by server configuration.
             </p>
             <button id="submit-job" class="button primary" type="submit">
               Run task <span aria-hidden="true">↗</span>
@@ -121,10 +204,27 @@
               <p class="eyebrow">Queue</p>
               <h2 id="jobs-title">Jobs</h2>
             </div>
-            <button id="refresh-jobs" class="button ghost" type="button">Refresh</button>
+            <button id="refresh-jobs" class="button ghost small" type="button">Refresh</button>
+          </div>
+          <div class="queue-controls">
+            <input
+              id="job-search"
+              type="search"
+              placeholder="Search URL, task, or ID…"
+              aria-label="Search jobs"
+            />
+            <div class="filter-row" role="group" aria-label="Filter jobs by status">
+              <button type="button" class="filter-chip active" data-filter="all">All</button>
+              <button type="button" class="filter-chip" data-filter="running">Running</button>
+              <button type="button" class="filter-chip" data-filter="completed">Completed</button>
+              <button type="button" class="filter-chip" data-filter="failed">Failed</button>
+              <button type="button" class="filter-chip" data-filter="indeterminate">
+                Indeterminate
+              </button>
+            </div>
           </div>
           <ul id="job-list" class="job-list" aria-label="Jobs"></ul>
-          <p id="jobs-empty" class="empty-state">No jobs yet. Submit a task above to begin.</p>
+          <p id="jobs-empty" class="empty-state">No jobs match the current view.</p>
         </section>
 
         <section class="inspector panel" aria-labelledby="inspector-title">
@@ -133,23 +233,38 @@
               <p class="eyebrow">Inspector</p>
               <h2 id="inspector-title">Job details</h2>
             </div>
-            <button id="cancel-job" class="button danger" type="button" hidden>Cancel job</button>
+            <div class="inspector-actions">
+              <button id="retry-job" class="button ghost small" type="button" hidden>Re-run</button>
+              <button id="delete-job" class="button ghost small danger-text" type="button" hidden>
+                Delete
+              </button>
+              <button id="cancel-job" class="button danger small" type="button" hidden>
+                Cancel job
+              </button>
+            </div>
           </div>
 
           <div id="inspector-empty" class="empty-state detail-empty">
-            Select a job to inspect live progress and results.
+            Select a job to inspect live SSE progress, screenshots, verification receipts, and
+            structured output.
           </div>
           <div id="inspector-content" hidden>
             <div class="detail-summary">
               <div>
-                <span class="detail-label">Status</span
-                ><strong id="detail-status" class="status"></strong>
+                <span class="detail-label">Status</span>
+                <strong id="detail-status" class="status"></strong>
               </div>
               <div><span class="detail-label">Job ID</span><code id="detail-id"></code></div>
               <div><span class="detail-label">Started</span><span id="detail-started"></span></div>
+              <div>
+                <span class="detail-label">Duration</span><span id="detail-duration">—</span>
+              </div>
             </div>
             <div class="detail-goal">
-              <span class="detail-label">Goal</span>
+              <div class="goal-header">
+                <span class="detail-label">Goal</span>
+                <span id="detail-tokens" class="pill subtle" hidden></span>
+              </div>
               <p id="detail-instruction"></p>
               <a id="detail-url" target="_blank" rel="noopener noreferrer"></a>
             </div>
@@ -163,7 +278,17 @@
                 aria-selected="true"
                 tabindex="0"
               >
-                Progress
+                Progress <span id="count-events" class="tab-count">0</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-screenshots"
+                aria-controls="panel-screenshots"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Screenshots <span id="count-screenshots" class="tab-count">0</span>
               </button>
               <button
                 type="button"
@@ -173,7 +298,7 @@
                 aria-selected="false"
                 tabindex="-1"
               >
-                Receipts
+                Receipts <span id="count-receipts" class="tab-count">0</span>
               </button>
               <button
                 type="button"
@@ -197,6 +322,18 @@
               <p id="events-empty" class="empty-state">Waiting for execution events.</p>
             </div>
             <div
+              id="panel-screenshots"
+              role="tabpanel"
+              aria-labelledby="tab-screenshots"
+              class="tab-panel"
+              hidden
+            >
+              <div id="screenshot-grid" class="screenshot-grid"></div>
+              <p id="screenshots-empty" class="empty-state">
+                No viewport screenshots captured for this job yet.
+              </p>
+            </div>
+            <div
               id="panel-receipts"
               role="tabpanel"
               aria-labelledby="tab-receipts"
@@ -213,6 +350,12 @@
               class="tab-panel"
               hidden
             >
+              <div id="output-toolbar" class="output-toolbar" hidden>
+                <button id="copy-output" class="button ghost small" type="button">Copy JSON</button>
+                <button id="download-output" class="button ghost small" type="button">
+                  Download JSON
+                </button>
+              </div>
               <p id="output-empty" class="empty-state">
                 The structured result will appear when the job finishes.
               </p>
@@ -224,8 +367,20 @@
       </div>
     </main>
 
+    <dialog id="lightbox" class="lightbox" aria-label="Screenshot preview">
+      <div class="lightbox-bar">
+        <div>
+          <strong id="lightbox-label">Screenshot</strong>
+          <span id="lightbox-meta"></span>
+        </div>
+        <button id="lightbox-close" class="button ghost small" type="button">Close</button>
+      </div>
+      <img id="lightbox-img" alt="Browser viewport capture" />
+    </dialog>
+
     <footer class="footer">
-      <span>BrowseActra</span><span>Results come from the connected local API.</span>
+      <span>BrowseActra <span id="api-version"></span></span>
+      <span>Real Playwright executions · Verified action receipts · SQLite ledger</span>
     </footer>
   </body>
 </html>

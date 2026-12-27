@@ -60,7 +60,7 @@
     "oxlint-tsgolint": "catalog:",
     "smol-toml": "catalog:",
     "tsx": "catalog:",
-    "turbo": "^2.8.10",
+    "turbo": "^2.11.17",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
@@ -68,7 +68,7 @@
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
-      "version": "11.11.0",
+      "version": "11.29.1",
       "onFail": "warn"
     },
     "runtime": {
@@ -78,6 +78,6 @@
     }
   },
   "engines": {
-    "node": ">=22.18.0"
+    "node": ">=24.18.0"
   }
 }

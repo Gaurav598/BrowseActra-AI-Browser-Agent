@@ -51,4 +51,37 @@ describe("BrowseActraClient", () => {
     });
     expect((await client.jobs.wait("job-1", { intervalMs: 1 })).status).toBe("completed");
   });
+
+  it("supports capabilities, stats, filters, retry, delete, and screenshots", async () => {
+    const calls: string[] = [];
+    const client = new BrowseActraClient({
+      baseUrl: "http://127.0.0.1:3000",
+      fetch: async (url, init) => {
+        calls.push(`${init?.method ?? "GET"} ${String(url)}`);
+        if (String(url).includes("/capabilities"))
+          return new Response(JSON.stringify({ mode: "offline" }));
+        if (String(url).includes("/stats")) return new Response(JSON.stringify({ total: 1 }));
+        if (String(url).includes("/retry"))
+          return new Response(JSON.stringify({ job: { id: "job-2" } }), { status: 202 });
+        if (String(url).includes("/screenshots"))
+          return new Response(JSON.stringify({ screenshots: [] }));
+        if (init?.method === "DELETE") return new Response(JSON.stringify({ deleted: true }));
+        return new Response(JSON.stringify({ jobs: [] }));
+      },
+    });
+    await client.capabilities();
+    await client.stats();
+    await client.jobs.list({ status: "completed", q: "demo", limit: 10 });
+    await client.jobs.retry("job-1");
+    await client.jobs.screenshots("job-1");
+    await client.jobs.delete("job-1");
+    expect(calls).toEqual([
+      "GET http://127.0.0.1:3000/api/v1/capabilities",
+      "GET http://127.0.0.1:3000/api/v1/stats",
+      "GET http://127.0.0.1:3000/api/v1/jobs?limit=10&status=completed&q=demo",
+      "POST http://127.0.0.1:3000/api/v1/jobs/job-1/retry",
+      "GET http://127.0.0.1:3000/api/v1/jobs/job-1/screenshots",
+      "DELETE http://127.0.0.1:3000/api/v1/jobs/job-1",
+    ]);
+  });
 });

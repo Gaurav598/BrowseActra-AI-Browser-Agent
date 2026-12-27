@@ -19,8 +19,16 @@ export interface BrowserSession {
   observe(): Promise<BrowserObservation>;
   /** JSON representation of observe(), bounded by the implementation. */
   inspect(): Promise<string>;
+  /** Optional bounded viewport screenshot (JPEG bytes) for visual tracing. */
+  screenshot?(): Promise<Uint8Array>;
   url(): Promise<string>;
   close(): Promise<void>;
+}
+
+export interface TokenUsage {
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
 }
 
 export type BrowserPostcondition =

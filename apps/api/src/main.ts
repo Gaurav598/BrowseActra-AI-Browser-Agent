@@ -43,15 +43,24 @@ function approvedMutations(value: string | undefined): ExecutorOptions["approved
 }
 
 const allowedHosts = list(process.env.BROWSEACTRA_ALLOWED_HOSTS);
+const allowMutations = process.env.BROWSEACTRA_ALLOW_MUTATIONS === "true";
+const mutations = approvedMutations(process.env.BROWSEACTRA_APPROVED_MUTATIONS);
+const captureScreenshots = process.env.BROWSEACTRA_CAPTURE_SCREENSHOTS !== "false";
+const modelApiKey = process.env.BROWSEACTRA_MODEL_API_KEY?.trim() || undefined;
+const modelName = process.env.BROWSEACTRA_MODEL_NAME?.trim() || undefined;
+const maxConcurrentRaw = process.env.BROWSEACTRA_MAX_CONCURRENT?.trim();
+const maxConcurrent = maxConcurrentRaw ? Number(maxConcurrentRaw) : 2;
+
 const executor = createBrowserExecutor({
-  modelApiKey: process.env.BROWSEACTRA_MODEL_API_KEY,
-  modelName: process.env.BROWSEACTRA_MODEL_NAME,
+  modelApiKey,
+  modelName,
   modelBaseUrl: process.env.BROWSEACTRA_MODEL_BASE_URL,
   allowedHosts,
   browserChannel: process.env.BROWSEACTRA_BROWSER_CHANNEL === "chrome" ? "chrome" : "chromium",
   browserExecutablePath: process.env.BROWSEACTRA_BROWSER_EXECUTABLE_PATH,
-  allowMutations: process.env.BROWSEACTRA_ALLOW_MUTATIONS === "true",
-  approvedMutations: approvedMutations(process.env.BROWSEACTRA_APPROVED_MUTATIONS),
+  allowMutations,
+  approvedMutations: mutations,
+  captureScreenshots,
 });
 
 const api = createApiServer({
@@ -61,8 +70,15 @@ const api = createApiServer({
   apiKey: process.env.BROWSEACTRA_API_KEY,
   allowedHosts,
   allowedOrigins: list(process.env.BROWSEACTRA_ALLOWED_ORIGINS),
-  maxConcurrent: Number(process.env.BROWSEACTRA_MAX_CONCURRENT ?? "2"),
+  maxConcurrent,
   executor,
+  capabilities: {
+    mode: modelApiKey ? "llm" : "offline",
+    model: modelApiKey ? (modelName ?? null) : null,
+    allowMutations,
+    approvedMutationCount: mutations?.length ?? 0,
+    screenshotsEnabled: captureScreenshots,
+  },
 });
 
 const address = await api.listen();

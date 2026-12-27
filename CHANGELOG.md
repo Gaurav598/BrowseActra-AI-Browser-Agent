@@ -1,5 +1,14 @@
 # BrowseActra changelog and imported Stagehand history
 
+### BrowseActra 0.2.0 (unreleased)
+
+- Added multi-stage Docker and Compose setup (`Dockerfile`, `.dockerignore`, `docker-compose.yml`) with Node `24.24.0`, pnpm `11.29.1`, pinned Playwright `1.56.1` Chromium, local fixture service, and optional `.env` loading via `env_file`.
+- Synced workspace toolchain versions (`engines.node >=24.18.0`, `pnpm 11.29.1`, `esbuild 0.28.2`, `tsx ^4.23.16`, `vite 8.4.6`, `vitest 4.1.12`, `turbo ^2.11.17`) and CI Node version (`24.24.0`).
+- Fixed false-positive `[REDACTED: circular]` receipt corruption, duplicate receipt immutability, canonical receipt field precedence, Windows CLI entrypoint/spawn, IPv6 bracket domain allowlisting, trailing-dot host matching, blank `baseUrl` handling, TLS same-origin checks, `blob:` CSP for authenticated screenshots, and cached verified text surviving navigation.
+- Added bounded viewport JPEG screenshot capture and storage (`GET /api/v1/jobs/:id/screenshots` & `/:screenshotId`), push-based SSE fan-out, `/api/v1/capabilities`, `/api/v1/stats`, job filtering/search, clone-based `POST /retry`, terminal `DELETE`, `/favicon.svg`, rate-limit headers, and `503` readiness errors.
+- Upgraded `OpenAICompatibleProvider` with transient 429/5xx retries, markdown JSON fence stripping, and `llm.usage` token tracking; added visibility-filtered accessible DOM observation and grounded offline presets (`List the page links`, `Inspect page controls`).
+- Upgraded the web console, `@browseactra/sdk`, and `@browseactra/cli` to surface capabilities, telemetry KPIs, presets, advanced idempotency/schema options, search/filters, live authenticated SSE streaming, step screenshot gallery with lightbox, retry/delete, and JSON copy/download.
+
 ### Initial BrowseActra repository migration (unreleased)
 
 - Established BrowseActra as the repository identity while retaining existing SDK and protocol identifiers for compatibility.

@@ -9,6 +9,10 @@ export type {
   JobExecutionContext,
   JobExecutor,
   JobInput,
+  JobStats,
   JobStatus,
   OutputSchema,
+  ScreenshotInput,
+  ScreenshotMetadata,
+  ScreenshotRecord,
 } from "./types.js";

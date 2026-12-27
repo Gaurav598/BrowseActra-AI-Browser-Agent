@@ -5,16 +5,35 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { assertAllowedUrl } from "@browseactra/runtime";
 import { IdempotencyConflict, JobStore } from "./store.js";
-import type { JobExecutor, OutputSchema } from "./types.js";
+import type { JobExecutor, JobStatus, OutputSchema } from "./types.js";
 import { JobWorker, type WorkerOptions } from "./worker.js";
 
 const MAX_BODY_BYTES = 65_536;
 const TERMINAL = new Set(["completed", "failed", "cancelled", "indeterminate"]);
+const VALID_STATUSES = new Set<JobStatus>([
+  "queued",
+  "running",
+  "cancel_requested",
+  "completed",
+  "failed",
+  "cancelled",
+  "indeterminate",
+]);
+const FAVICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="3" y="3" width="90" height="90" rx="23" fill="#101B2B"/><path d="M24 28h48M24 44h28M24 60h38" fill="none" stroke="#376381" stroke-width="3" stroke-linecap="round"/><path d="M28 66V35l20 13 20-20" fill="none" stroke="#2DD4BF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="28" cy="35" r="5" fill="#E6FFFA"/><circle cx="48" cy="48" r="5" fill="#E6FFFA"/><circle cx="68" cy="28" r="5" fill="#E6FFFA"/></svg>';
 const STATIC = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/style.css", ["style.css", "text/css; charset=utf-8"]],
 ]);
+
+export interface ApiCapabilities {
+  mode?: "llm" | "offline";
+  model?: string | null;
+  allowMutations?: boolean;
+  approvedMutationCount?: number;
+  screenshotsEnabled?: boolean;
+}
 
 export interface ApiServerOptions extends WorkerOptions {
   databasePath: string;
@@ -26,6 +45,7 @@ export interface ApiServerOptions extends WorkerOptions {
   allowedHosts?: string[];
   webRoot?: string;
   rateLimitPerMinute?: number;
+  capabilities?: ApiCapabilities;
 }
 
 class HttpError extends Error {
@@ -184,11 +204,7 @@ function outputSchema(value: unknown): OutputSchema | undefined {
   return normalized;
 }
 
-function validJobInput(
-  body: Record<string, unknown>,
-  allowedHosts: Set<string>,
-  nonLoopback: boolean,
-) {
+function validJobInput(body: Record<string, unknown>, allowedHosts: Set<string>) {
   const { instruction, url } = body;
   if (typeof instruction !== "string" || !instruction.trim() || instruction.length > 4_000) {
     throw new HttpError(400, "invalid_instruction", "instruction must be 1 to 4000 characters");
@@ -205,6 +221,7 @@ function validJobInput(
   if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) {
     throw new HttpError(400, "invalid_url", "url must be an HTTP or HTTPS URL without credentials");
   }
+  const normalizedHost = parsed.hostname.toLowerCase().replace(/\.$/, "");
   try {
     assertAllowedUrl(parsed.href, [...allowedHosts]);
   } catch {
@@ -214,10 +231,7 @@ function validJobInput(
       "Target requires an explicit trusted host allowlist",
     );
   }
-  if (!allowedHosts.has(parsed.hostname.toLowerCase())) {
-    throw new HttpError(403, "target_not_allowed", "Target host is not in the allowlist");
-  }
-  if (nonLoopback && !allowedHosts.has(parsed.hostname.toLowerCase())) {
+  if (!allowedHosts.has(normalizedHost)) {
     throw new HttpError(403, "target_not_allowed", "Target host is not in the allowlist");
   }
   return {
@@ -256,7 +270,9 @@ export function createApiServer(options: ApiServerOptions) {
   if (nonLoopback && (!options.apiKey || options.apiKey.length < 24)) {
     throw new Error("Non-loopback bind requires an API key of at least 24 characters");
   }
-  const allowedHosts = new Set((options.allowedHosts ?? []).map((name) => name.toLowerCase()));
+  const allowedHosts = new Set(
+    (options.allowedHosts ?? []).map((name) => name.toLowerCase().replace(/\.$/, "")),
+  );
   if (nonLoopback && allowedHosts.size === 0) {
     throw new Error("Non-loopback bind requires an explicit target host allowlist");
   }
@@ -269,6 +285,16 @@ export function createApiServer(options: ApiServerOptions) {
     throw new Error("rateLimitPerMinute must be positive");
   const rates = new Map<string, { window: number; count: number }>();
   const streams = new Set<ServerResponse>();
+  const capabilities = {
+    version: "0.2.0",
+    mode: options.capabilities?.mode ?? "offline",
+    model: options.capabilities?.model ?? null,
+    allowedHosts: [...allowedHosts].sort(),
+    allowMutations: Boolean(options.capabilities?.allowMutations),
+    approvedMutationCount: options.capabilities?.approvedMutationCount ?? 0,
+    maxConcurrent: options.maxConcurrent ?? 2,
+    screenshotsEnabled: options.capabilities?.screenshotsEnabled !== false,
+  };
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
@@ -281,7 +307,10 @@ export function createApiServer(options: ApiServerOptions) {
       }
       const origin = request.headers.origin;
       if (origin) {
-        const own = `http://${request.headers.host}`;
+        const isTls =
+          "encrypted" in request.socket &&
+          Boolean((request.socket as { encrypted?: boolean }).encrypted);
+        const own = `${isTls ? "https" : "http"}://${request.headers.host}`;
         if (origin !== own && !allowedOrigins.has(origin)) {
           throw new HttpError(403, "origin_not_allowed", "Origin is not allowed");
         }
@@ -290,11 +319,20 @@ export function createApiServer(options: ApiServerOptions) {
       }
       if (method === "OPTIONS" && path.startsWith("/api/v1/")) {
         response.writeHead(204, {
-          "access-control-allow-methods": "GET, POST, OPTIONS",
+          "access-control-allow-methods": "GET, POST, DELETE, OPTIONS",
           "access-control-allow-headers": "Authorization, Content-Type, Idempotency-Key",
           "access-control-max-age": "600",
         });
         response.end();
+        return;
+      }
+      if (method === "GET" && path === "/favicon.svg") {
+        response.writeHead(200, {
+          "content-type": "image/svg+xml; charset=utf-8",
+          "cache-control": "public, max-age=86400",
+          "x-content-type-options": "nosniff",
+        });
+        response.end(FAVICON_SVG);
         return;
       }
       if (method === "GET" && STATIC.has(path)) {
@@ -304,7 +342,7 @@ export function createApiServer(options: ApiServerOptions) {
           response.writeHead(200, {
             "content-type": contentType,
             "content-security-policy":
-              "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; base-uri 'none'; object-src 'none'",
+              "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; base-uri 'none'; object-src 'none'",
             "x-content-type-options": "nosniff",
           });
           response.end(content);
@@ -315,8 +353,12 @@ export function createApiServer(options: ApiServerOptions) {
       }
       if (method === "GET" && path === "/health") return sendJson(response, 200, { status: "ok" });
       if (method === "GET" && path === "/ready") {
-        store.db.prepare("SELECT 1").get();
-        return sendJson(response, 200, { status: "ready" });
+        try {
+          store.db.prepare("SELECT 1").get();
+          return sendJson(response, 200, { status: "ready" });
+        } catch {
+          return sendJson(response, 503, { status: "not_ready" });
+        }
       }
       if (!path.startsWith("/api/v1/")) throw new HttpError(404, "not_found", "Route not found");
       if (options.apiKey && !bearerMatches(request.headers.authorization, options.apiKey)) {
@@ -330,12 +372,35 @@ export function createApiServer(options: ApiServerOptions) {
       if (rates.size > 1_000) {
         for (const [key, value] of rates) if (value.window !== window) rates.delete(key);
       }
-      if (count > rateLimit) throw new HttpError(429, "rate_limited", "Rate limit exceeded");
+      response.setHeader("x-ratelimit-limit", String(rateLimit));
+      response.setHeader("x-ratelimit-remaining", String(Math.max(0, rateLimit - count)));
+      if (count > rateLimit) {
+        response.setHeader("retry-after", String(60 - (Math.floor(Date.now() / 1000) % 60)));
+        throw new HttpError(429, "rate_limited", "Rate limit exceeded");
+      }
 
+      if (path === "/api/v1/capabilities") {
+        if (method !== "GET") throw new HttpError(405, "method_not_allowed", "Method not allowed");
+        return sendJson(response, 200, capabilities);
+      }
+      if (path === "/api/v1/stats") {
+        if (method !== "GET") throw new HttpError(405, "method_not_allowed", "Method not allowed");
+        return sendJson(response, 200, store.stats());
+      }
       if (path === "/api/v1/jobs") {
         if (method === "GET") {
           const limit = integerParam(url.searchParams.get("limit"), 50, 100);
-          return sendJson(response, 200, { jobs: store.list(limit) });
+          const rawStatus = url.searchParams.get("status");
+          let status: JobStatus | undefined;
+          if (rawStatus !== null && rawStatus !== "") {
+            if (!VALID_STATUSES.has(rawStatus as JobStatus)) {
+              throw new HttpError(400, "invalid_query", "Unsupported job status filter");
+            }
+            status = rawStatus as JobStatus;
+          }
+          const rawQuery = url.searchParams.get("q")?.trim();
+          const q = rawQuery ? rawQuery.slice(0, 128) : undefined;
+          return sendJson(response, 200, { jobs: store.list(limit, { status, q }) });
         }
         if (method === "POST") {
           const keyHeader = request.headers["idempotency-key"];
@@ -347,7 +412,7 @@ export function createApiServer(options: ApiServerOptions) {
               "Idempotency-Key must be 1 to 128 safe characters",
             );
           }
-          const input = validJobInput(await readJsonBody(request), allowedHosts, nonLoopback);
+          const input = validJobInput(await readJsonBody(request), allowedHosts);
           let created;
           try {
             created = store.create(input, key);
@@ -361,21 +426,61 @@ export function createApiServer(options: ApiServerOptions) {
         }
         throw new HttpError(405, "method_not_allowed", "Method not allowed");
       }
-      const match = /^\/api\/v1\/jobs\/([^/]+)(?:\/(cancel|events|receipts))?$/.exec(path);
+      const match =
+        /^\/api\/v1\/jobs\/([^/]+)(?:\/(cancel|retry|events|receipts|screenshots)(?:\/(\d+))?)?$/.exec(
+          path,
+        );
       if (!match) throw new HttpError(404, "not_found", "Route not found");
       const id = decodeURIComponent(match[1]);
       if (id.length > 128) throw new HttpError(404, "not_found", "Job not found");
       const job = store.get(id);
       if (!job) throw new HttpError(404, "not_found", "Job not found");
       const subroute = match[2];
+      const artifactId = match[3];
       if (!subroute && method === "GET") return sendJson(response, 200, { job });
+      if (!subroute && method === "DELETE") {
+        const result = store.delete(id);
+        if (result === "active") {
+          throw new HttpError(409, "job_active", "Cancel the job before deleting it");
+        }
+        return sendJson(response, 200, { deleted: true, id });
+      }
       if (subroute === "cancel" && method === "POST") {
         const updated = store.cancel(id)!;
         if (updated.status === "cancel_requested") worker.cancel(id);
         return sendJson(response, 200, { job: updated });
       }
+      if (subroute === "retry" && method === "POST") {
+        if (!TERMINAL.has(job.status)) {
+          throw new HttpError(409, "job_active", "Only terminal jobs can be re-run");
+        }
+        const validated = validJobInput(
+          {
+            instruction: job.instruction,
+            url: job.url,
+            ...(job.outputSchema ? { outputSchema: job.outputSchema } : {}),
+          },
+          allowedHosts,
+        );
+        const created = store.create(validated);
+        worker.wake();
+        return sendJson(response, 202, { job: created.job });
+      }
       if (subroute === "receipts" && method === "GET")
         return sendJson(response, 200, { receipts: store.receipts(id) });
+      if (subroute === "screenshots" && method === "GET") {
+        if (!artifactId) return sendJson(response, 200, { screenshots: store.screenshots(id) });
+        const shot = store.getScreenshot(id, Number(artifactId));
+        if (!shot) throw new HttpError(404, "not_found", "Screenshot not found");
+        response.writeHead(200, {
+          "content-type": shot.mimeType,
+          "content-length": String(shot.bytes),
+          "cache-control": "private, max-age=3600",
+          "x-content-type-options": "nosniff",
+        });
+        response.end(shot.data);
+        return;
+      }
       if (subroute === "events" && method === "GET") {
         const after = integerParam(url.searchParams.get("after"), 0, Number.MAX_SAFE_INTEGER);
         if (!request.headers.accept?.includes("text/event-stream")) {
@@ -389,7 +494,17 @@ export function createApiServer(options: ApiServerOptions) {
         });
         streams.add(response);
         let cursor = after;
+        let ended = false;
+        let unsubscribe = () => {};
+        const cleanup = () => {
+          if (ended) return;
+          ended = true;
+          clearInterval(timer);
+          unsubscribe();
+          streams.delete(response);
+        };
         const flush = () => {
+          if (ended) return;
           for (const event of store.events(id, cursor)) {
             cursor = event.id;
             response.write(
@@ -397,17 +512,15 @@ export function createApiServer(options: ApiServerOptions) {
             );
           }
           const latest = store.get(id);
-          if (latest && TERMINAL.has(latest.status)) {
-            clearInterval(timer);
+          if (!latest || TERMINAL.has(latest.status)) {
+            cleanup();
             response.end();
           }
         };
-        const timer = setInterval(flush, 250);
+        unsubscribe = store.subscribe(id, flush);
+        const timer = setInterval(flush, 2_000);
         timer.unref();
-        request.on("close", () => {
-          clearInterval(timer);
-          streams.delete(response);
-        });
+        request.on("close", cleanup);
         flush();
         return;
       }

@@ -1,10 +1,10 @@
-FROM node:24-bookworm-slim AS builder
+FROM node:24.24.0-bookworm-slim AS builder
 
 ENV PNPM_HOME=/pnpm
 ENV PATH="${PNPM_HOME}:${PATH}"
 ENV CI=true
 
-RUN npm install -g pnpm@11.11.0
+RUN npm install -g pnpm@11.29.1
 
 WORKDIR /app
 
@@ -13,7 +13,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile --filter @browseactra/api... --filter @browseactra/cli...
 RUN pnpm build:browseactra
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim AS runtime
 
 ENV NODE_ENV=production
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
@@ -40,8 +40,10 @@ COPY --from=builder /app/packages/browseactra-cli/package.json ./packages/browse
 COPY --from=builder /app/docs/fixtures ./docs/fixtures
 
 # apps/api/src/store.ts enforces mode 0700 on the SQLite database directory.
+# Link workspace SDK so packages/browseactra-cli/dist/cli.js resolves @browseactra/sdk.
 # /ms-playwright is already world-readable/executable via chmod a+rX above.
-RUN mkdir -p /app/data \
+RUN mkdir -p /app/data /app/node_modules/@browseactra \
+  && ln -s /app/packages/browseactra-sdk /app/node_modules/@browseactra/sdk \
   && chown -R node:node /app \
   && chmod 700 /app/data
 

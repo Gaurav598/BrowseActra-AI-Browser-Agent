@@ -27,6 +27,7 @@ export interface ExecutorOptions {
   browserChannel?: "chrome" | "chromium";
   browserExecutablePath?: string;
   allowMutations?: boolean;
+  captureScreenshots?: boolean;
   /** Exact, trusted application configuration. Page labels never grant approval. */
   approvedMutations?: readonly {
     host: string;
@@ -48,6 +49,13 @@ export interface ExecutorContext {
     precondition?: unknown;
     postcondition?: unknown;
     metadata?: unknown;
+  }): void;
+  recordScreenshot?(screenshot: {
+    actionId: string;
+    label: string;
+    url: string;
+    mimeType: "image/jpeg";
+    bytes: Uint8Array;
   }): void;
 }
 
@@ -83,6 +91,33 @@ export function createBrowserExecutor(options: ExecutorOptions = {}) {
       });
       try {
         const preconditionWasFalse = new Map<string, boolean>();
+        const verifiedTexts = new Set<string>();
+        const captureEnabled =
+          options.captureScreenshots !== false && Boolean(context.recordScreenshot);
+        let screenshotCount = 0;
+        const capture = async (actionId: string, label: string) => {
+          if (!captureEnabled || !session.screenshot || screenshotCount >= 20) return;
+          try {
+            const bytes = await session.screenshot();
+            if (!bytes.length || bytes.length > 524_288) return;
+            const currentUrl = await session.url().catch(() => job.url);
+            screenshotCount++;
+            context.recordScreenshot?.({
+              actionId,
+              label,
+              url: currentUrl,
+              mimeType: "image/jpeg",
+              bytes,
+            });
+            context.recordEvent("screenshot.captured", {
+              actionId,
+              label,
+              bytes: bytes.length,
+            });
+          } catch {
+            // Screenshots are best-effort observability and never fail a job.
+          }
+        };
         const provider =
           options.providerFactory?.() ??
           (options.modelApiKey
@@ -90,6 +125,7 @@ export function createBrowserExecutor(options: ExecutorOptions = {}) {
                 apiKey: options.modelApiKey,
                 model: options.modelName!,
                 baseUrl: options.modelBaseUrl,
+                onUsage: (usage) => context.recordEvent("llm.usage", usage),
               })
             : new LocalProvider(job.outputSchema));
         const agent = new Agent(session, provider, {
@@ -145,24 +181,42 @@ export function createBrowserExecutor(options: ExecutorOptions = {}) {
                 browserSession,
                 preconditionWasFalse.get(execution.id),
               );
+              if (
+                originalAction.type === "text" &&
+                receipt.status === "verified" &&
+                execution.result !== undefined
+              ) {
+                verifiedTexts.add(execution.result);
+              }
               context.recordReceipt({
                 actionId: execution.id,
                 status: receipt.status,
                 precondition: receipt.precondition,
                 postcondition: receipt.postcondition,
-                metadata: receipt,
+                metadata: {
+                  id: receipt.id,
+                  action: receipt.action,
+                  status: receipt.status,
+                  startedAt: receipt.startedAt,
+                  finishedAt: receipt.finishedAt,
+                  before: receipt.before,
+                  after: receipt.after,
+                  reason: receipt.reason,
+                },
               });
               context.recordEvent("action.finished", { id: execution.id, status: receipt.status });
+              await capture(execution.id, `${originalAction.type} (${receipt.status})`);
               return receipt.status;
             },
             verifyFinish: ({ goal, output, observation, actions }) =>
-              verifyFinish(goal, output, observation, actions, session),
+              verifyFinish(goal, output, observation, actions, verifiedTexts),
           },
         });
         const goal = job.outputSchema
           ? `${job.instruction}\nReturn JSON matching this output schema: ${JSON.stringify(job.outputSchema)}`
           : job.instruction;
         const result = await agent.run({ goal, initialUrl: job.url, signal: context.signal });
+        if (screenshotCount === 0) await capture("final", `final (${result.status})`);
         context.recordEvent("agent.finished", {
           status: result.status,
           actions: result.actions.length,
@@ -327,7 +381,7 @@ async function verifyFinish(
   output: unknown,
   observation: BrowserObservation,
   actions: readonly AgentActionRecord[],
-  session: BrowserSession,
+  verifiedTexts: ReadonlySet<string>,
 ): Promise<boolean> {
   if (actions.some((action) => action.verification !== "verified")) return false;
   const instruction = goal.split("\n", 1)[0];
@@ -336,21 +390,43 @@ async function verifyFinish(
     !actions.some((action) => isMutation(action.action) && action.verification === "verified")
   )
     return false;
-  const sources = new Set([observation.title, observation.text, observation.url]);
-  for (const action of actions) {
-    if (action.verification !== "verified" || action.action.type !== "text") continue;
-    try {
-      sources.add(await session.text(action.action.selector));
-    } catch {
-      return false;
+  const sources = new Set([observation.title, observation.text, observation.url, ...verifiedTexts]);
+  const observedLinks = new Set(observation.links.map((link) => JSON.stringify(link)));
+  const observedControls = new Set(observation.controls.map((control) => JSON.stringify(control)));
+  const observedFields = new Set(observation.fields.map((field) => JSON.stringify(field)));
+  const grounded = (value: unknown): boolean => {
+    if (typeof value === "string") return value.length > 0 && sources.has(value);
+    if (Array.isArray(value)) {
+      return value.every((entry) => {
+        const serialized = JSON.stringify(entry);
+        return (
+          observedLinks.has(serialized) ||
+          observedControls.has(serialized) ||
+          observedFields.has(serialized) ||
+          grounded(entry)
+        );
+      });
     }
-  }
-  const grounded = (value: unknown): boolean =>
-    typeof value === "string" && value.length > 0 && sources.has(value);
+    return false;
+  };
   if (grounded(output)) return true;
   if (!output || typeof output !== "object" || Array.isArray(output)) return false;
-  const values = Object.values(output);
-  return values.length > 0 && values.every(grounded);
+  const entries = Object.entries(output);
+  return (
+    entries.length > 0 &&
+    entries.every(([key, value]) => {
+      if (key === "links" && Array.isArray(value)) {
+        return value.every((entry) => observedLinks.has(JSON.stringify(entry)));
+      }
+      if (key === "controls" && Array.isArray(value)) {
+        return value.every((entry) => observedControls.has(JSON.stringify(entry)));
+      }
+      if (key === "fields" && Array.isArray(value)) {
+        return value.every((entry) => observedFields.has(JSON.stringify(entry)));
+      }
+      return grounded(value);
+    })
+  );
 }
 
 class LocalProvider implements AgentProvider {
@@ -366,13 +442,30 @@ class LocalProvider implements AgentProvider {
       const output = { text: observation.text, url: observation.url };
       return { type: "finish" as const, output: this.selectOutput(output) };
     }
+    if (/^(?:list|read|extract|get|show)\s+(?:the\s+)?(?:page\s+)?links[.!]?$/i.test(instruction)) {
+      const output = { title: observation.title, url: observation.url, links: observation.links };
+      return { type: "finish" as const, output: this.selectOutput(output) };
+    }
+    if (
+      /^(?:inspect|list|read|show)\s+(?:the\s+)?(?:page\s+)?(?:controls|elements|buttons|fields)[.!]?$/i.test(
+        instruction,
+      )
+    ) {
+      const output = {
+        title: observation.title,
+        url: observation.url,
+        controls: observation.controls,
+        fields: observation.fields,
+      };
+      return { type: "finish" as const, output: this.selectOutput(output) };
+    }
     throw new ExecutionFailure(
-      "Offline mode supports 'Read the page title' or 'Read the page text'. Configure a model for other goals.",
+      "Offline mode supports 'Read the page title', 'Read the page text', 'List the page links', or 'Inspect page controls'. Configure a model for other goals.",
       "failed",
     );
   }
 
-  private selectOutput(output: Record<string, string>): Record<string, string> {
+  private selectOutput(output: Record<string, unknown>): Record<string, unknown> {
     if (!this.outputSchema) return output;
     return Object.fromEntries(
       Object.entries(output).filter(([key]) => key in this.outputSchema!.properties),
