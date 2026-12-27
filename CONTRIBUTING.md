@@ -10,7 +10,7 @@ Existing `Stagehand`, `stagehand`, `@browserbasehq/`, and Go module identifiers 
 
 ## Development setup
 
-Install Node.js 24.x (version 24.18 or later), pnpm 11.11.0, Python 3.11 or later, uv, and Go 1.26. Chrome is needed for local browser tests and examples. From the repository root:
+Install Node.js 24.x (version 24.18 or later), pnpm 11.29.1, Python 3.11 or later, uv, and Go 1.26. Chrome is needed for local browser tests and examples. From the repository root:
 
 ```sh
 pnpm install --frozen-lockfile

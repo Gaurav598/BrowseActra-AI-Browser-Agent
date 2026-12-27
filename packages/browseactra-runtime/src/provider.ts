@@ -39,7 +39,7 @@ export class OpenAICompatibleProvider implements AgentProvider {
 
   constructor(private readonly options: OpenAICompatibleProviderOptions) {
     if (!options.apiKey || !options.model) throw new Error("Model API key and model are required");
-    const base = new URL(options.baseUrl ?? "https://api.openai.com/v1");
+    const base = new URL(options.baseUrl?.trim() || "https://api.openai.com/v1");
     if (
       base.protocol !== "https:" &&
       !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname))

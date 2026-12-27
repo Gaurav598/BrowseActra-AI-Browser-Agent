@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-Use Node.js 24.18 or later and pnpm. The imported workspace declares pnpm 11.11.0; keep the frozen lockfile when installing. Install a compatible Chromium browser for local execution. The BrowseActra runtime uses the repository's pinned Playwright package; install its Chromium browser with Playwright's installer if it is not already present. Python 3 is used only for the simple local fixture server below.
+Use Node.js 24.18 or later and pnpm. The imported workspace declares pnpm 11.29.1; keep the frozen lockfile when installing. Install a compatible Chromium browser for local execution. The BrowseActra runtime uses the repository's pinned Playwright package; install its Chromium browser with Playwright's installer if it is not already present. Python 3 is used only for the simple local fixture server below.
 
 ```sh
 pnpm install --frozen-lockfile

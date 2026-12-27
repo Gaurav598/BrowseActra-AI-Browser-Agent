@@ -1,10 +1,10 @@
-FROM node:24-bookworm-slim AS builder
+FROM node:24.24.0-bookworm-slim AS builder
 
 ENV PNPM_HOME=/pnpm
 ENV PATH="${PNPM_HOME}:${PATH}"
 ENV CI=true
 
-RUN npm install -g pnpm@11.11.0
+RUN npm install -g pnpm@11.29.1
 
 WORKDIR /app
 
@@ -13,7 +13,7 @@ COPY . .
 RUN pnpm install --frozen-lockfile --filter @browseactra/api... --filter @browseactra/cli...
 RUN pnpm build:browseactra
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim AS runtime
 
 ENV NODE_ENV=production
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright

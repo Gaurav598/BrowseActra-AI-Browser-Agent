@@ -135,4 +135,28 @@ describe("agent providers", () => {
         }),
     ).toThrow(/HTTPS/);
   });
+
+  it("falls back to default endpoint when baseUrl is blank", async () => {
+    let capturedUrl = "";
+    const fetchMock: typeof fetch = async (input) => {
+      capturedUrl = String(input);
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ type: "finish", output: "ok" }) } }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const provider = new OpenAICompatibleProvider({
+      apiKey: "test-key",
+      model: "test-model",
+      baseUrl: "   ",
+      fetch: fetchMock,
+    });
+    expect(await provider.nextAction({ goal: "Check", observation, history: [] })).toEqual({
+      type: "finish",
+      output: "ok",
+    });
+    expect(capturedUrl).toBe("https://api.openai.com/v1/chat/completions");
+  });
 });
