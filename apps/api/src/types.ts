@@ -55,10 +55,50 @@ export interface ActionReceipt extends ActionReceiptInput {
   at: string;
 }
 
+export interface ScreenshotInput {
+  actionId: string;
+  label: string;
+  url: string;
+  mimeType: "image/jpeg";
+  bytes: Uint8Array;
+}
+
+export interface ScreenshotMetadata {
+  id: number;
+  jobId: string;
+  actionId: string;
+  label: string;
+  url: string;
+  mimeType: string;
+  bytes: number;
+  at: string;
+}
+
+export interface ScreenshotRecord extends ScreenshotMetadata {
+  data: Uint8Array;
+}
+
+export interface JobStats {
+  total: number;
+  queued: number;
+  running: number;
+  cancel_requested: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  indeterminate: number;
+  verifiedReceipts: number;
+  totalReceipts: number;
+  verificationRate: number | null;
+  avgDurationMs: number | null;
+  totalScreenshots: number;
+}
+
 export interface JobExecutionContext {
   signal: AbortSignal;
   recordEvent(type: string, data?: unknown): void;
   recordReceipt(receipt: ActionReceiptInput): void;
+  recordScreenshot?(screenshot: ScreenshotInput): void;
 }
 
 export interface JobExecutor {

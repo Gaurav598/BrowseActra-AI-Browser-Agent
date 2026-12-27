@@ -39,6 +39,9 @@ describe("action verification", () => {
     });
     expect(observation.text).toBe("[REDACTED]");
     expect(observation.fields).toEqual({ password: "[REDACTED]", name: "Alice" });
+    expect(
+      redactObservation({ url: "https://example.com/", text: "sk-1234567890abcdef1234" }).text,
+    ).toBe("[REDACTED]");
   });
 
   it("returns indeterminate when evidence is missing", () => {

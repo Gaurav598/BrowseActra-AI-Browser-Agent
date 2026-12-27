@@ -213,9 +213,82 @@ describe("BrowseActra API", () => {
 
   it("rate limits API requests without blocking health checks", async () => {
     const { url } = await start({ execute: async () => null }, { rateLimitPerMinute: 2 });
+    const first = await fetch(`${url}/api/v1/jobs`);
+    expect(first.status).toBe(200);
+    expect(first.headers.get("x-ratelimit-limit")).toBe("2");
+    expect(first.headers.get("x-ratelimit-remaining")).toBe("1");
     expect((await fetch(`${url}/api/v1/jobs`)).status).toBe(200);
-    expect((await fetch(`${url}/api/v1/jobs`)).status).toBe(200);
-    expect((await fetch(`${url}/api/v1/jobs`)).status).toBe(429);
+    const limited = await fetch(`${url}/api/v1/jobs`);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
     expect((await fetch(`${url}/health`)).status).toBe(200);
+  });
+
+  it("exposes capabilities, stats, favicon, filtering, retry, delete, and screenshots", async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const executor: JobExecutor = {
+      async execute(_job, context) {
+        context.recordScreenshot?.({
+          actionId: "nav-1",
+          label: "navigate (verified)",
+          url: "http://127.0.0.1:8080/",
+          mimeType: "image/jpeg",
+          bytes: jpeg,
+        });
+        context.recordReceipt({ actionId: "nav-1", status: "verified" });
+        return { title: "Demo" };
+      },
+    };
+    const { url } = await start(executor, {
+      capabilities: { mode: "offline", allowMutations: false, screenshotsEnabled: true },
+    });
+    const page = await fetch(url);
+    expect(page.headers.get("content-security-policy")).toContain("blob:");
+    expect((await fetch(`${url}/favicon.svg`)).status).toBe(200);
+
+    const caps = await (await fetch(`${url}/api/v1/capabilities`)).json();
+    expect(caps).toMatchObject({
+      mode: "offline",
+      allowedHosts: ["127.0.0.1"],
+      screenshotsEnabled: true,
+    });
+
+    const created = await (
+      await post(url, { instruction: "Read demo page", url: "http://127.0.0.1.:8080/" })
+    ).json();
+    const id = created.job.id as string;
+    await vi.waitFor(async () => {
+      const detail = await (await fetch(`${url}/api/v1/jobs/${id}`)).json();
+      expect(detail.job.status).toBe("completed");
+    });
+
+    const filtered = await (await fetch(`${url}/api/v1/jobs?status=completed&q=demo`)).json();
+    expect(filtered.jobs.map((job: { id: string }) => job.id)).toEqual([id]);
+
+    const shots = await (await fetch(`${url}/api/v1/jobs/${id}/screenshots`)).json();
+    expect(shots.screenshots).toHaveLength(1);
+    const imageResponse = await fetch(
+      `${url}/api/v1/jobs/${id}/screenshots/${shots.screenshots[0].id}`,
+    );
+    expect(imageResponse.status).toBe(200);
+    expect(imageResponse.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await imageResponse.arrayBuffer())).toEqual(jpeg);
+
+    const stats = await (await fetch(`${url}/api/v1/stats`)).json();
+    expect(stats).toMatchObject({
+      total: 1,
+      completed: 1,
+      verificationRate: 100,
+      totalScreenshots: 1,
+    });
+
+    const retry = await fetch(`${url}/api/v1/jobs/${id}/retry`, { method: "POST" });
+    expect(retry.status).toBe(202);
+    const retriedId = (await retry.json()).job.id as string;
+    expect(retriedId).not.toBe(id);
+
+    const deleted = await fetch(`${url}/api/v1/jobs/${id}`, { method: "DELETE" });
+    expect(deleted.status).toBe(200);
+    expect((await fetch(`${url}/api/v1/jobs/${id}`)).status).toBe(404);
   });
 });

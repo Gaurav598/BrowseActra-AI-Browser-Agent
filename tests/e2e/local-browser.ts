@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createApiServer } from "../../apps/api/src/server.js";
 import { createBrowserExecutor } from "../../packages/browseactra-executor/src/index.js";
@@ -155,7 +156,7 @@ try {
       `http://127.0.0.1:${fixturePort}/`,
     ],
     {
-      cwd: new URL("../../", import.meta.url).pathname,
+      cwd: fileURLToPath(new URL("../../", import.meta.url)),
       env: { ...process.env, BROWSEACTRA_API_URL: url },
       timeout: 30_000,
     },

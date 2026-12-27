@@ -48,6 +48,51 @@ export interface ActionReceipt {
   metadata?: unknown;
 }
 
+export interface ScreenshotArtifact {
+  id: number;
+  jobId: string;
+  actionId: string;
+  label: string;
+  url: string;
+  mimeType: string;
+  bytes: number;
+  at: string;
+}
+
+export interface ServerCapabilities {
+  version: string;
+  mode: "llm" | "offline";
+  model: string | null;
+  allowedHosts: string[];
+  allowMutations: boolean;
+  approvedMutationCount: number;
+  maxConcurrent: number;
+  screenshotsEnabled: boolean;
+}
+
+export interface ServerStats {
+  total: number;
+  queued: number;
+  running: number;
+  cancel_requested: number;
+  completed: number;
+  failed: number;
+  cancelled: number;
+  indeterminate: number;
+  verifiedReceipts: number;
+  totalReceipts: number;
+  verificationRate: number | null;
+  avgDurationMs: number | null;
+  totalScreenshots: number;
+}
+
+export interface ListJobsOptions {
+  limit?: number;
+  status?: JobStatus;
+  q?: string;
+  signal?: AbortSignal;
+}
+
 export class BrowseActraApiError extends Error {
   constructor(
     readonly status: number,
@@ -59,13 +104,18 @@ export class BrowseActraApiError extends Error {
 }
 
 export class BrowseActraClient {
+  readonly capabilities: (signal?: AbortSignal) => Promise<ServerCapabilities>;
+  readonly stats: (signal?: AbortSignal) => Promise<ServerStats>;
   readonly jobs: {
     create: (input: CreateJobRequest, signal?: AbortSignal) => Promise<Job>;
-    list: (signal?: AbortSignal) => Promise<Job[]>;
+    list: (optionsOrSignal?: ListJobsOptions | AbortSignal) => Promise<Job[]>;
     get: (id: string, signal?: AbortSignal) => Promise<Job>;
     cancel: (id: string, signal?: AbortSignal) => Promise<Job>;
+    retry: (id: string, signal?: AbortSignal) => Promise<Job>;
+    delete: (id: string, signal?: AbortSignal) => Promise<void>;
     events: (id: string, signal?: AbortSignal) => Promise<JobEvent[]>;
     receipts: (id: string, signal?: AbortSignal) => Promise<ActionReceipt[]>;
+    screenshots: (id: string, signal?: AbortSignal) => Promise<ScreenshotArtifact[]>;
     wait: (
       id: string,
       options?: { intervalMs?: number; timeoutMs?: number; signal?: AbortSignal },
@@ -76,12 +126,32 @@ export class BrowseActraClient {
     private readonly options: { baseUrl: string; apiKey?: string; fetch?: typeof fetch },
   ) {
     if (!/^https?:\/\//.test(options.baseUrl)) throw new TypeError("baseUrl must be an HTTP URL");
+    this.capabilities = (signal) =>
+      this.request<ServerCapabilities>("GET", "/api/v1/capabilities", undefined, signal);
+    this.stats = (signal) => this.request<ServerStats>("GET", "/api/v1/stats", undefined, signal);
     this.jobs = {
       create: async ({ idempotencyKey, ...input }, signal) =>
         (await this.request<{ job: Job }>("POST", "/api/v1/jobs", input, signal, idempotencyKey))
           .job,
-      list: async (signal) =>
-        (await this.request<{ jobs: Job[] }>("GET", "/api/v1/jobs", undefined, signal)).jobs,
+      list: async (optionsOrSignal) => {
+        const isSignal = optionsOrSignal instanceof AbortSignal;
+        const opts: ListJobsOptions = isSignal
+          ? { signal: optionsOrSignal }
+          : (optionsOrSignal ?? {});
+        const params = new URLSearchParams();
+        if (opts.limit !== undefined) params.set("limit", String(opts.limit));
+        if (opts.status) params.set("status", opts.status);
+        if (opts.q) params.set("q", opts.q);
+        const query = params.toString();
+        return (
+          await this.request<{ jobs: Job[] }>(
+            "GET",
+            `/api/v1/jobs${query ? `?${query}` : ""}`,
+            undefined,
+            opts.signal,
+          )
+        ).jobs;
+      },
       get: async (id, signal) =>
         (
           await this.request<{ job: Job }>(
@@ -100,6 +170,23 @@ export class BrowseActraClient {
             signal,
           )
         ).job,
+      retry: async (id, signal) =>
+        (
+          await this.request<{ job: Job }>(
+            "POST",
+            `/api/v1/jobs/${encodeURIComponent(id)}/retry`,
+            undefined,
+            signal,
+          )
+        ).job,
+      delete: async (id, signal) => {
+        await this.request<{ deleted: boolean }>(
+          "DELETE",
+          `/api/v1/jobs/${encodeURIComponent(id)}`,
+          undefined,
+          signal,
+        );
+      },
       events: async (id, signal) =>
         (
           await this.request<{ events: JobEvent[] }>(
@@ -118,6 +205,15 @@ export class BrowseActraClient {
             signal,
           )
         ).receipts,
+      screenshots: async (id, signal) =>
+        (
+          await this.request<{ screenshots: ScreenshotArtifact[] }>(
+            "GET",
+            `/api/v1/jobs/${encodeURIComponent(id)}/screenshots`,
+            undefined,
+            signal,
+          )
+        ).screenshots,
       wait: (id, options) => this.wait(id, options),
     };
   }

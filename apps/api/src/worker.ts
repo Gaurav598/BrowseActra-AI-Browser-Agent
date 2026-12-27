@@ -162,6 +162,16 @@ export class JobWorker {
             if (!this.store.appendReceipt(jobId, token, receipt))
               throw new Error("Worker lease lost");
           },
+          recordScreenshot: (screenshot) => {
+            if (
+              !screenshot ||
+              screenshot.mimeType !== "image/jpeg" ||
+              !(screenshot.bytes instanceof Uint8Array)
+            ) {
+              return;
+            }
+            this.store.appendScreenshot(jobId, token, screenshot);
+          },
         }),
       )
       .then((result) => {

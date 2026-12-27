@@ -24,6 +24,7 @@ describe("browser target policy", () => {
 
   it("permits an explicitly allowed local fixture and rejects unrelated hosts", () => {
     expect(assertAllowedUrl("http://127.0.0.1:3456/", ["127.0.0.1"]).hostname).toBe("127.0.0.1");
+    expect(assertAllowedUrl("http://[::1]:3456/", ["[::1]"]).hostname).toBe("[::1]");
     expect(() => assertAllowedUrl("https://other.example/", ["example.com"])).toThrow(
       /outside allowed domains/,
     );

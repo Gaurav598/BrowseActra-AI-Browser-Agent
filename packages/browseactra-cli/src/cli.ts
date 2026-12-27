@@ -1,16 +1,20 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { BrowseActraClient } from "@browseactra/sdk";
 
 const help = `BrowseActra — local AI browser automation
 
 Usage:
   browseactra dev                          Start the local API and worker
+  browseactra capabilities                 Show server mode and policies
+  browseactra stats                        Show job and verification stats
   browseactra run <instruction> --url URL  Submit and wait for a browser job
   browseactra jobs list                    List jobs
-  browseactra jobs inspect ID              Show job, receipts, and events
+  browseactra jobs inspect ID              Show job, receipts, screenshots, and events
   browseactra jobs cancel ID               Request cancellation
+  browseactra jobs retry ID                Re-run a terminal job as a new job
+  browseactra jobs delete ID               Delete a terminal job
 
 Environment:
   BROWSEACTRA_API_URL  API base URL (default http://127.0.0.1:3000)
@@ -32,10 +36,12 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   }
   if (command === "dev") {
     const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
-    const child = spawn("pnpm", ["--dir", "apps/api", "dev"], {
+    const pnpmCommand = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+    const child = spawn(pnpmCommand, ["--dir", "apps/api", "dev"], {
       cwd: repositoryRoot,
       stdio: "inherit",
       env: process.env,
+      shell: process.platform === "win32",
     });
     return new Promise<number>((resolve) => {
       child.on("error", (error) => {
@@ -48,6 +54,14 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
     });
   }
   const api = client();
+  if (command === "capabilities") {
+    process.stdout.write(JSON.stringify(await api.capabilities(), null, 2) + "\n");
+    return 0;
+  }
+  if (command === "stats") {
+    process.stdout.write(JSON.stringify(await api.stats(), null, 2) + "\n");
+    return 0;
+  }
   if (command === "run") {
     const urlIndex = args.indexOf("--url");
     const url = urlIndex === -1 ? undefined : args[urlIndex + 1];
@@ -66,22 +80,32 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   }
   if (command === "jobs" && subcommand === "inspect" && rest[0]) {
     const id = rest[0];
-    const [job, receipts, events] = await Promise.all([
+    const [job, receipts, events, screenshots] = await Promise.all([
       api.jobs.get(id),
       api.jobs.receipts(id),
       api.jobs.events(id),
+      api.jobs.screenshots(id),
     ]);
-    process.stdout.write(JSON.stringify({ job, receipts, events }, null, 2) + "\n");
+    process.stdout.write(JSON.stringify({ job, receipts, screenshots, events }, null, 2) + "\n");
     return 0;
   }
   if (command === "jobs" && subcommand === "cancel" && rest[0]) {
     process.stdout.write(JSON.stringify(await api.jobs.cancel(rest[0]), null, 2) + "\n");
     return 0;
   }
+  if (command === "jobs" && subcommand === "retry" && rest[0]) {
+    process.stdout.write(JSON.stringify(await api.jobs.retry(rest[0]), null, 2) + "\n");
+    return 0;
+  }
+  if (command === "jobs" && subcommand === "delete" && rest[0]) {
+    await api.jobs.delete(rest[0]);
+    process.stdout.write(JSON.stringify({ deleted: true, id: rest[0] }, null, 2) + "\n");
+    return 0;
+  }
   throw new Error(`Unknown command. Run browseactra --help`);
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main()
     .then((code) => {
       process.exitCode = code;

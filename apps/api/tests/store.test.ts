@@ -135,4 +135,66 @@ describe("durable job store", () => {
       await worker.close();
     }
   });
+
+  it("preserves shared non-circular references while redacting true cycles", () => {
+    const store = memoryStore();
+    const job = store.create(input).job;
+    const claim = store.claim("worker-a", 1_000)!;
+    const shared = { kind: "url", equals: "http://127.0.0.1:8080/" };
+    const cyclic: Record<string, unknown> = { ok: true };
+    cyclic.self = cyclic;
+    store.appendReceipt(job.id, claim.token, {
+      actionId: "nav-1",
+      status: "verified",
+      postcondition: shared,
+      metadata: { id: "spoofed", status: "rejected", postcondition: shared, cyclic },
+    });
+    const receipt = store.receipts(job.id)[0];
+    expect(receipt.status).toBe("verified");
+    expect(receipt.postcondition).toEqual(shared);
+    expect((receipt.metadata as Record<string, unknown>).postcondition).toEqual(shared);
+    expect((receipt.metadata as Record<string, unknown>).cyclic).toEqual({
+      ok: true,
+      self: "[REDACTED: circular]",
+    });
+    const duplicate = store.appendReceipt(job.id, claim.token, {
+      actionId: "nav-1",
+      status: "rejected",
+    });
+    expect(duplicate?.status).toBe("verified");
+    expect(store.receipts(job.id)).toHaveLength(1);
+  });
+
+  it("persists screenshots, computes stats, filters jobs, and notifies subscribers", () => {
+    const store = memoryStore();
+    const job = store.create(input).job;
+    let notifications = 0;
+    const unsubscribe = store.subscribe(job.id, () => notifications++);
+    const claim = store.claim("worker-a", 1_000)!;
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const saved = store.appendScreenshot(job.id, claim.token, {
+      actionId: "nav-1",
+      label: "navigate (verified)",
+      url: "http://127.0.0.1:8080/?token=secret",
+      mimeType: "image/jpeg",
+      bytes,
+    });
+    expect(saved?.url).toBe("http://127.0.0.1:8080/");
+    expect(store.screenshots(job.id)).toHaveLength(1);
+    expect(store.getScreenshot(job.id, saved!.id)?.data).toEqual(bytes);
+    expect(store.delete(job.id)).toBe("active");
+    store.appendReceipt(job.id, claim.token, { actionId: "nav-1", status: "verified" });
+    store.finish(job.id, claim.token, "completed", { ok: true });
+    unsubscribe();
+    expect(notifications).toBeGreaterThanOrEqual(3);
+    expect(store.list(10, { status: "completed", q: "title" })).toHaveLength(1);
+    expect(store.list(10, { status: "failed" })).toHaveLength(0);
+    const stats = store.stats();
+    expect(stats.total).toBe(1);
+    expect(stats.completed).toBe(1);
+    expect(stats.verificationRate).toBe(100);
+    expect(stats.totalScreenshots).toBe(1);
+    expect(store.delete(job.id)).toBe("deleted");
+    expect(store.screenshots(job.id)).toHaveLength(0);
+  });
 });

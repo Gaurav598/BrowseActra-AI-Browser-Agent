@@ -242,4 +242,44 @@ describe("browser executor", () => {
     expect(clicks).toBe(1);
     expect(receipts.at(-1)?.status).toBe("indeterminate");
   });
+
+  it("supports grounded offline link listing and captures screenshots without crashing", async () => {
+    const screenshots: unknown[] = [];
+    const base = fixtureSession();
+    const executor = createBrowserExecutor({
+      browserFactory: {
+        async open() {
+          return {
+            ...base,
+            async observe() {
+              return {
+                ...(await base.observe()),
+                links: [{ text: "Docs", href: "https://example.com/docs" }],
+              };
+            },
+            async screenshot() {
+              return new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+            },
+          };
+        },
+      },
+    });
+    const output = await executor.execute(
+      { id: "job-links", instruction: "List the page links", url: "https://example.com/" },
+      {
+        signal: new AbortController().signal,
+        recordReceipt() {},
+        recordEvent() {},
+        recordScreenshot(shot) {
+          screenshots.push(shot);
+        },
+      },
+    );
+    expect(output).toEqual({
+      title: "Fixture page",
+      url: "https://example.com/",
+      links: [{ text: "Docs", href: "https://example.com/docs" }],
+    });
+    expect(screenshots).toHaveLength(1);
+  });
 });

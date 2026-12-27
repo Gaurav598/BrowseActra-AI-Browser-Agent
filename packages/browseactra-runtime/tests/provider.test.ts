@@ -159,4 +159,39 @@ describe("agent providers", () => {
     });
     expect(capturedUrl).toBe("https://api.openai.com/v1/chat/completions");
   });
+
+  it("retries transient 503 responses, strips JSON fences, and reports token usage", async () => {
+    let calls = 0;
+    const usages: unknown[] = [];
+    const fetchMock: typeof fetch = async () => {
+      calls++;
+      if (calls === 1) return new Response("busy", { status: 503 });
+      return new Response(
+        JSON.stringify({
+          usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20 },
+          choices: [
+            {
+              message: {
+                content: '```json\n{"type":"finish","output":"ok"}\n```',
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const provider = new OpenAICompatibleProvider({
+      apiKey: "test-key",
+      model: "test-model",
+      maxRetries: 2,
+      fetch: fetchMock,
+      onUsage: (usage) => usages.push(usage),
+    });
+    expect(await provider.nextAction({ goal: "Check", observation, history: [] })).toEqual({
+      type: "finish",
+      output: "ok",
+    });
+    expect(calls).toBe(2);
+    expect(usages).toEqual([{ promptTokens: 12, completionTokens: 8, totalTokens: 20 }]);
+  });
 });

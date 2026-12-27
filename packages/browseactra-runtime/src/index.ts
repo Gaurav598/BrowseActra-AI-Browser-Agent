@@ -18,5 +18,6 @@ export type {
   BrowserPostcondition,
   BrowserSession,
   ProviderInput,
+  TokenUsage,
   VerificationStatus,
 } from "./types.js";

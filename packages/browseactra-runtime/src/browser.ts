@@ -10,6 +10,31 @@ const MAX_INSPECTION_JSON = 16_000;
 // otherwise insert out-of-scope helpers (for example __name) into callbacks.
 const OBSERVATION_SCRIPT = `(() => {
   const bounded = (value, size) => (value ?? "").trim().slice(0, size);
+  const isVisible = (element) => {
+    if (!(element instanceof Element)) return false;
+    const style = window.getComputedStyle(element);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  };
+  const labelFor = (element) => {
+    const ariaLabel = element.getAttribute("aria-label");
+    if (ariaLabel) return ariaLabel;
+    const labelledBy = element.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      const text = labelledBy
+        .split(/\\s+/)
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ")
+        .trim();
+      if (text) return text;
+    }
+    if (element.id) {
+      const label = document.querySelector('label[for="' + CSS.escape(element.id) + '"]');
+      if (label?.textContent) return label.textContent;
+    }
+    return element.getAttribute("placeholder") ?? element.getAttribute("title") ?? element.textContent ?? "";
+  };
   const selectorFor = (element) => {
     if (element.id) return "#" + CSS.escape(element.id);
     const name = element.getAttribute("name");
@@ -21,20 +46,23 @@ const OBSERVATION_SCRIPT = `(() => {
   };
   const text = bounded(document.body?.innerText, ${MAX_VISIBLE_TEXT});
   const links = Array.from(document.querySelectorAll("a[href]"))
+    .filter(isVisible)
     .slice(0, 20)
-    .map((link) => ({ text: bounded(link.innerText, 80), href: bounded(link.href, 200) }));
+    .map((link) => ({ text: bounded(link.innerText || link.getAttribute("aria-label"), 80), href: bounded(link.href, 200) }));
   const controls = Array.from(document.querySelectorAll("button, a[href], [role=button]"))
+    .filter(isVisible)
     .slice(0, 30)
     .map((element) => ({
       selector: selectorFor(element),
-      label: bounded(element.textContent, 80),
+      label: bounded(labelFor(element), 80),
       role: element.getAttribute("role") ?? element.tagName.toLowerCase(),
     }));
   const fields = Array.from(document.querySelectorAll("input, textarea, select"))
+    .filter(isVisible)
     .slice(0, 20)
     .map((element) => ({
       selector: selectorFor(element),
-      label: bounded(element.getAttribute("aria-label") ?? element.getAttribute("placeholder"), 80),
+      label: bounded(labelFor(element), 80),
       type: element.getAttribute("type") ?? element.tagName.toLowerCase(),
     }));
   return { title: bounded(document.title, 160), text, links, controls, fields };
@@ -205,6 +233,16 @@ class PlaywrightSession implements BrowserSession {
     });
   }
 
+  async screenshot(): Promise<Uint8Array> {
+    this.assertOpen();
+    return this.page.screenshot({
+      type: "jpeg",
+      quality: 65,
+      fullPage: false,
+      timeout: Math.min(this.timeoutMs, 10_000),
+    });
+  }
+
   async url(): Promise<string> {
     this.assertOpen();
     return this.page.url();
@@ -259,6 +297,9 @@ export function assertAllowedUrl(rawUrl: string, allowedDomains: readonly string
 function normalizeAllowedDomains(domains: readonly string[] | undefined): readonly string[] {
   return (domains ?? []).map((domain) => {
     const normalized = domain.toLowerCase().replace(/\.$/, "");
+    const ipv6Match = /^\[([a-f0-9:]+)\]$/i.exec(normalized);
+    if (ipv6Match && isIP(ipv6Match[1]) === 6) return normalized;
+    if (isIP(normalized) === 6) return `[${normalized}]`;
     if (
       !/^[a-z0-9][a-z0-9.:-]*$/.test(normalized) ||
       normalized.includes("/") ||
