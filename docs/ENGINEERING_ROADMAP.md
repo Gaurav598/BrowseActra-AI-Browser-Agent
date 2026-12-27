@@ -4,18 +4,18 @@
 
 ## Current progress against the milestones
 
-| Milestone                     | Current project-owned implementation                           | Remaining gap                                                                   |
-| ----------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| 1. Action verification        | Typed receipts, browser observations, and a verifier module.   | Broader semantic postconditions and independent evidence for every side effect. |
-| 2. Durable workflows          | Durable job-level state and events.                            | Serializable multi-step definitions and safe step checkpoints.                  |
-| 3. Retry and recovery         | Ambiguous work is marked `indeterminate` rather than replayed. | Typed retry classification and reconciliation policies.                         |
-| 4. Job state and idempotency  | SQLite jobs and caller idempotency keys.                       | Production storage operations and retention.                                    |
-| 5. Worker coordination        | Bounded local workers, leases, and fencing tokens.             | Multi-host coordination and session handoff.                                    |
-| 6. Cancellation and lifecycle | Cancellation request and bounded cleanup path.                 | End-to-end cancellation acknowledgment and leak sweeping.                       |
-| 7. Session isolation          | Per-job browser context and target restrictions.               | Tenant profiles, DNS-aware egress enforcement, and verified scrubbing.          |
-| 8. Prompt injection policy    | Typed model actions and trusted default action policy.         | Human approval tokens and complete high-impact action policy.                   |
-| 9. Observability              | Job events and local execution records.                        | Correlated traces and operational metrics.                                      |
-| 10. Evaluation                | Imported eval harness remains available.                       | Pinned BrowseActra-specific offline benchmarks.                                 |
+| Milestone                     | Current project-owned implementation                                                         | Remaining gap                                                                   |
+| ----------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| 1. Action verification        | Typed immutable receipts, browser observations, cached verified text, and a verifier module. | Broader semantic postconditions and independent evidence for every side effect. |
+| 2. Durable workflows          | Durable job-level state, events, and step screenshots.                                       | Serializable multi-step definitions and safe step checkpoints.                  |
+| 3. Retry and recovery         | Ambiguous work is marked `indeterminate` rather than replayed; explicit clone-based `retry`. | Typed retry classification and automatic reconciliation policies.               |
+| 4. Job state and idempotency  | SQLite WAL ledger (`user_version = 1`), idempotency keys, filters, delete, and screenshots.  | Multi-tenant key scope, dispatch outbox, full migrations, and retention.        |
+| 5. Worker coordination        | Bounded local workers, leases, and fencing tokens.                                           | Multi-host coordination and session handoff.                                    |
+| 6. Cancellation and lifecycle | Cancellation request and bounded cleanup path.                                               | End-to-end cancellation acknowledgment and leak sweeping.                       |
+| 7. Session isolation          | Per-job browser context, IPv6-safe domain allowlist, and visibility-aware DOM observer.      | Tenant profiles, DNS-aware egress enforcement, and verified scrubbing.          |
+| 8. Prompt injection policy    | Typed model actions, default-deny mutations, and grounded finish verifier.                   | Human approval tokens and complete high-impact action policy.                   |
+| 9. Observability              | Push-based SSE, step screenshots, LLM token usage events, capabilities, and KPI stats API.   | Correlated OpenTelemetry traces and Prometheus metrics.                         |
+| 10. Evaluation                | Imported eval harness and deterministic local fixture/Docker compose smoke setup.            | Pinned BrowseActra-specific offline benchmarks.                                 |
 
 ## Existing foundation
 

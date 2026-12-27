@@ -40,8 +40,10 @@ COPY --from=builder /app/packages/browseactra-cli/package.json ./packages/browse
 COPY --from=builder /app/docs/fixtures ./docs/fixtures
 
 # apps/api/src/store.ts enforces mode 0700 on the SQLite database directory.
+# Link workspace SDK so packages/browseactra-cli/dist/cli.js resolves @browseactra/sdk.
 # /ms-playwright is already world-readable/executable via chmod a+rX above.
-RUN mkdir -p /app/data \
+RUN mkdir -p /app/data /app/node_modules/@browseactra \
+  && ln -s /app/packages/browseactra-sdk /app/node_modules/@browseactra/sdk \
   && chown -R node:node /app \
   && chmod 700 /app/data
 

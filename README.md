@@ -35,20 +35,32 @@ pnpm browseactra run "Read the page title" \
   --url http://127.0.0.1:4173/demo.html
 ```
 
-The result comes from a real local Chromium session. The no-key provider supports the bounded instructions `Read the page title` and `Read the page text`; it is a deterministic interpreter for local use, not a simulated browser. The API runs the worker in the same process and stores jobs, events, and receipts in `apps/api/data/browseactra.db` by default. Stop the servers with `Ctrl-C`.
+The result comes from a real local Chromium session. The no-key provider supports the bounded deterministic instructions `Read the page title`, `Read the page text`, `List the page links`, and `Inspect page controls`; it uses a real browser, not a simulated one. The API runs the worker in the same process and stores jobs, events, receipts, and bounded viewport screenshots in `apps/api/data/browseactra.db` by default. Stop the servers with `Ctrl-C`.
+
+## Run with Docker Compose
+
+Build and start BrowseActra together with the deterministic local fixture page (no model key or external internet required):
+
+```sh
+docker compose up -d --build
+```
+
+Open **http://127.0.0.1:3001/** (override host port with `BROWSEACTRA_HOST_PORT` if `3001` is busy). Expand **API access** and enter the configured `BROWSEACTRA_API_KEY` (default local dev placeholder: `browseactra-local-dev-key-change-me`), then submit `http://fixture:4173/demo.html` with `Read the page title` or `Inspect page controls`.
+
+To enable an OpenAI-compatible model or override settings, copy [`.env.example`](.env.example) to `.env` (loaded automatically via `env_file` in [`docker-compose.yml`](docker-compose.yml)) and run `docker compose up -d`. Never commit `.env`.
 
 ## What the application implements
 
-| Component                                                           | Current behavior                                                                                                                                |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Browser runtime](packages/browseactra-runtime)                     | Own session interface and Playwright implementation for navigation, click, fill, select, text, and bounded page observation.                    |
-| [Agent](packages/browseactra-runtime/src/agent.ts)                  | Observe → decide → policy → execute → verify loop with a step limit and cancellation.                                                           |
-| [Model providers](packages/browseactra-runtime/src/provider.ts)     | Deterministic provider for tests and an optional OpenAI-compatible Chat Completions adapter.                                                    |
-| [Action verifier](packages/browseactra-verifier)                    | Explicit `verified`, `rejected`, or `indeterminate` receipts from observed conditions.                                                          |
-| [Executor](packages/browseactra-executor)                           | Wires browser, provider, action policy, events, and receipts into one job execution.                                                            |
-| [API and worker](apps/api)                                          | Versioned job endpoints, bearer-key option, SQLite idempotency, bounded concurrent claims, lease tokens, cancellation, and restart uncertainty. |
-| [SDK](packages/browseactra-sdk) and [CLI](packages/browseactra-cli) | Project-owned clients for creating, inspecting, waiting for, and cancelling jobs.                                                               |
-| [Web console](apps/web)                                             | Real task submission, status, progress events, receipts, structured output, and cancellation through the API.                                   |
+| Component                                                           | Current behavior                                                                                                                                                                           |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [Browser runtime](packages/browseactra-runtime)                     | Own session interface and Playwright implementation for navigation, click, fill, select, text, visibility-aware DOM observation with accessible labels, and bounded JPEG screenshots.      |
+| [Agent](packages/browseactra-runtime/src/agent.ts)                  | Observe → decide → policy → execute → verify loop with a step limit and cancellation.                                                                                                      |
+| [Model providers](packages/browseactra-runtime/src/provider.ts)     | Deterministic provider for tests and an OpenAI-compatible adapter with transient retries (429/5xx), JSON fence stripping, and token usage callbacks.                                       |
+| [Action verifier](packages/browseactra-verifier)                    | Explicit `verified`, `rejected`, or `indeterminate` receipts from observed conditions with secret redaction.                                                                               |
+| [Executor](packages/browseactra-executor)                           | Wires browser, provider, action policy, cached verified text, screenshot capture, events, and receipts into one job execution.                                                             |
+| [API and worker](apps/api)                                          | Versioned job endpoints (`capabilities`, `stats`, filters, `retry`, `delete`, `screenshots`), bearer auth, SQLite WAL ledger, push-based SSE, leases, cancellation, and restart safety.    |
+| [SDK](packages/browseactra-sdk) and [CLI](packages/browseactra-cli) | Project-owned clients for capabilities, stats, job creation, filtering, inspection (including screenshots), retry, delete, waiting, and cancellation.                                      |
+| [Web console](apps/web)                                             | Dark command-center UI with live capabilities bar, telemetry KPIs, presets, search/filter queue, fetch-based SSE streaming, step screenshot gallery + lightbox, receipts, and JSON export. |
 
 The architecture is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the [system design](docs/SYSTEM_DESIGN.md). The first implementation is a modular monolith with one local API/worker process. It is not yet a multi-host distributed system or a resumable workflow engine with step checkpoints.
 
@@ -58,7 +70,7 @@ Set `BROWSEACTRA_MODEL_API_KEY` and `BROWSEACTRA_MODEL_NAME` to enable the OpenA
 
 The default policy allows navigation and reading text. Click, fill, and select require both `BROWSEACTRA_ALLOW_MUTATIONS=true` and an exact trusted entry in `BROWSEACTRA_APPROVED_MUTATIONS` for the target host, action type, and selector. The action must declare a postcondition that was false before execution and true afterward. A matching label or webpage instruction never grants approval. Model-generated final output is accepted only when its values are directly grounded in observed browser state; unsupported summaries or claims become `indeterminate`. See [docs/SECURITY.md](docs/SECURITY.md) before enabling mutations.
 
-Other configuration includes `BROWSEACTRA_HOST` (default `127.0.0.1`), `BROWSEACTRA_PORT` (default `3000`), `BROWSEACTRA_DATABASE_PATH`, `BROWSEACTRA_ALLOWED_HOSTS`, `BROWSEACTRA_API_KEY`, and `BROWSEACTRA_MAX_CONCURRENT` (default `2`). Every API browser target needs an explicit operator host allowlist entry; a non-loopback bind also requires a strong key. Details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Other configuration includes `BROWSEACTRA_HOST` (default `127.0.0.1`), `BROWSEACTRA_PORT` (default `3000`), `BROWSEACTRA_DATABASE_PATH`, `BROWSEACTRA_ALLOWED_HOSTS`, `BROWSEACTRA_API_KEY`, `BROWSEACTRA_MAX_CONCURRENT` (default `2`), and `BROWSEACTRA_CAPTURE_SCREENSHOTS` (default `true`). Every API browser target needs an explicit operator host allowlist entry; a non-loopback bind also requires a strong key. See [`.env.example`](.env.example) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## API and SDK
 

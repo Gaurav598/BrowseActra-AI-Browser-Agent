@@ -19,15 +19,15 @@ flowchart LR
 
 ## Owned modules
 
-| Module                          | Current responsibility                                                                                                                  |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/browseactra-runtime`  | Typed browser abstraction, Playwright-backed session lifecycle, bounded observations, agent loop, provider adapters, and action policy. |
-| `packages/browseactra-verifier` | Independent precondition/postcondition checks and bounded, redacted action receipts.                                                    |
-| `packages/browseactra-executor` | Connects jobs to browser sessions, providers, policy, verification, and persisted receipts.                                             |
-| `apps/api`                      | HTTP validation and authentication, SQLite job/events/receipts store, worker claiming, leases, cancellation, and static UI delivery.    |
-| `packages/browseactra-sdk`      | Typed client for the versioned job API.                                                                                                 |
-| `packages/browseactra-cli`      | Commands that call the local API and start local development.                                                                           |
-| `apps/web`                      | Static HTML/CSS/JavaScript console that reads real API responses.                                                                       |
+| Module                          | Current responsibility                                                                                                                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/browseactra-runtime`  | Typed browser abstraction, Playwright-backed session lifecycle, bounded observations, agent loop, provider adapters, and action policy.                                                                                   |
+| `packages/browseactra-verifier` | Independent precondition/postcondition checks and bounded, redacted action receipts.                                                                                                                                      |
+| `packages/browseactra-executor` | Connects jobs to browser sessions, providers, policy, verification, and persisted receipts.                                                                                                                               |
+| `apps/api`                      | HTTP validation and authentication, SQLite jobs/events/receipts/screenshots store (`PRAGMA user_version = 1`), push-based SSE fan-out, worker claiming, leases, cancellation, stats/capabilities, and static UI delivery. |
+| `packages/browseactra-sdk`      | Typed client for capabilities, stats, job filtering, retry, delete, screenshots, and events.                                                                                                                              |
+| `packages/browseactra-cli`      | Cross-platform commands (`dev`, `capabilities`, `stats`, `run`, `jobs list/inspect/cancel/retry/delete`) calling the API.                                                                                                 |
+| `apps/web`                      | Static HTML/CSS/JavaScript command-center console with SSE live stream, KPI telemetry, screenshot gallery/lightbox, receipts, and JSON export.                                                                            |
 
 The API and worker share a database in the first deployment. A worker claims a queued job, owns it under a lease token, runs the agent, writes events and receipts, and commits an outcome if it still owns the lease. See [system design](SYSTEM_DESIGN.md) for the recovery boundary.
 

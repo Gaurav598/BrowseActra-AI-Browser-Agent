@@ -27,16 +27,28 @@ The CLI provides the same development entry point and job commands:
 ```sh
 pnpm browseactra --help
 pnpm browseactra dev
+pnpm browseactra capabilities
+pnpm browseactra stats
 pnpm browseactra run "Read the page title" --url https://example.com
+pnpm browseactra jobs inspect <job-id>
+pnpm browseactra jobs retry <job-id>
+pnpm browseactra jobs delete <job-id>
 ```
 
-Run `dev` in one terminal with `BROWSEACTRA_ALLOWED_HOSTS=example.com`, then `run` in another. The API refuses every target without an operator host allowlist. The no-key provider accepts `Read the page title` and `Read the page text`. For a network-free page after browser installation, start the fixture and allow its loopback host:
+Run `dev` in one terminal with `BROWSEACTRA_ALLOWED_HOSTS=example.com`, then `run` in another. The API refuses every target without an operator host allowlist. The no-key provider accepts `Read the page title`, `Read the page text`, `List the page links`, and `Inspect page controls`. For a network-free page after browser installation, start the fixture and allow its loopback host:
 
 ```sh
 python3 -m http.server 4173 --bind 127.0.0.1 --directory docs/fixtures
 BROWSEACTRA_ALLOWED_HOSTS=127.0.0.1 pnpm --dir apps/api dev
 pnpm browseactra run "Read the page title" \
   --url http://127.0.0.1:4173/demo.html
+```
+
+Or run both API and fixture together via Docker Compose (exposes `http://127.0.0.1:3001/` by default, override with `BROWSEACTRA_HOST_PORT`, and reads optional overrides from `.env`):
+
+```sh
+cp .env.example .env
+docker compose up -d --build
 ```
 
 Run the three lines in separate terminals as needed. Use the browser console at `/` to submit, monitor, and cancel jobs. The web console reads actual API state; it contains no simulated job results.
@@ -56,6 +68,7 @@ The local server binds to loopback by default. Configuration is read by `apps/ap
 | `BROWSEACTRA_MODEL_API_KEY`, `BROWSEACTRA_MODEL_NAME`                | Enable a configured OpenAI-compatible provider instead of the narrow local interpreter.                                                                                   |
 | `BROWSEACTRA_MODEL_BASE_URL`                                         | Optional compatible model endpoint.                                                                                                                                       |
 | `BROWSEACTRA_BROWSER_CHANNEL`, `BROWSEACTRA_BROWSER_EXECUTABLE_PATH` | Select Chrome/Chromium or an installed browser binary.                                                                                                                    |
+| `BROWSEACTRA_CAPTURE_SCREENSHOTS`                                    | Capture bounded JPEG viewport screenshots per action (default `true`; max 20 per job, max 512 KiB each).                                                                  |
 | `BROWSEACTRA_ALLOW_MUTATIONS`                                        | Must be `true` before any click/fill/select can run; default is false.                                                                                                    |
 | `BROWSEACTRA_APPROVED_MUTATIONS`                                     | JSON array of exact trusted approvals, for example `[{"host":"example.com","type":"click","selector":"#confirm"}]`. Each mutation also needs an observable postcondition. |
 

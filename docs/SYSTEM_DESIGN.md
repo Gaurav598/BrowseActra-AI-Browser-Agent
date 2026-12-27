@@ -36,6 +36,6 @@ These rules favor correctness over unattended retries. Human or application-spec
 
 ## Persistence boundary
 
-SQLite stores jobs, events, and receipts in the configured local database. WAL mode is enabled for file-backed databases. The API applies size and output limits; stored receipt metadata is redacted and bounded. The database file is local state, not a secret vault or multi-tenant production store. Backups, schema migration tooling, and PostgreSQL support remain future work.
+SQLite stores jobs, events, immutable receipts, and bounded JPEG viewport screenshots in the configured local database (`PRAGMA user_version = 1`, WAL mode for file-backed databases). Receipt metadata is redacted using ancestor-stack cycle detection so shared non-circular references are preserved while true cycles and common secret tokens are redacted. Re-running a terminal job (`POST /api/v1/jobs/:id/retry`) always creates a brand-new queued job rather than replaying an ambiguous job in place. Deleting a job (`DELETE /api/v1/jobs/:id`) requires a terminal status and cascades to events, receipts, and screenshots. The database file is local state, not a secret vault or multi-tenant production store. Backups, full migration tooling, and PostgreSQL support remain future work.
 
 See [ADR 0001](DECISIONS/0001-modular-monolith-and-uncertain-actions.md) for the trade-off and [security](SECURITY.md) for target and credential controls.
