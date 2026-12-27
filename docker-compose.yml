@@ -1,0 +1,52 @@
+services:
+  browseactra:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: browseactra:main
+    init: true
+    shm_size: "1gb"
+    restart: unless-stopped
+    ports:
+      # Bind only to host loopback; container listens on 0.0.0.0 internally.
+      # Override host port with BROWSEACTRA_HOST_PORT if 3001 is busy.
+      - "127.0.0.1:${BROWSEACTRA_HOST_PORT:-3001}:3000"
+    environment:
+      BROWSEACTRA_HOST: "0.0.0.0"
+      BROWSEACTRA_PORT: "3000"
+      BROWSEACTRA_DATABASE_PATH: "/app/data/browseactra.db"
+      # Required (>= 24 chars) when binding non-loopback inside the container.
+      # Override this with a strong secret in your environment or .env file.
+      BROWSEACTRA_API_KEY: "${BROWSEACTRA_API_KEY:-browseactra-local-dev-key-change-me}"
+      BROWSEACTRA_ALLOWED_HOSTS: "${BROWSEACTRA_ALLOWED_HOSTS:-example.com,fixture}"
+      BROWSEACTRA_MAX_CONCURRENT: "${BROWSEACTRA_MAX_CONCURRENT:-2}"
+      # Optional OpenAI-compatible model configuration:
+      # BROWSEACTRA_MODEL_API_KEY: "${BROWSEACTRA_MODEL_API_KEY:-}"
+      # BROWSEACTRA_MODEL_NAME: "${BROWSEACTRA_MODEL_NAME:-}"
+      # BROWSEACTRA_MODEL_BASE_URL: "${BROWSEACTRA_MODEL_BASE_URL:-}"
+    volumes:
+      - browseactra-data:/app/data
+    depends_on:
+      - fixture
+
+  # Deterministic local test page (no API key or internet required):
+  # Submit URL http://fixture:4173/demo.html with "Read the page title".
+  fixture:
+    image: node:24-bookworm-slim
+    restart: unless-stopped
+    command:
+      - node
+      - -e
+      - |
+        const http = require("node:http");
+        const fs = require("node:fs");
+        const html = fs.readFileSync("/srv/demo.html");
+        http.createServer((req, res) => {
+          res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+          res.end(html);
+        }).listen(4173, "0.0.0.0", () => console.log("Fixture listening on :4173"));
+    volumes:
+      - ./docs/fixtures/demo.html:/srv/demo.html:ro
+
+volumes:
+  browseactra-data:
